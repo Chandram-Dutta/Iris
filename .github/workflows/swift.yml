@@ -23,3 +23,17 @@ jobs:
 
       - name: Test
         run: swift test
+
+  web:
+    runs-on: ubuntu-24.04
+    container: swift:6.3.3-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install WebAssembly SDK
+        run: |
+          swift sdk install https://download.swift.org/swift-6.3.3-release/wasm-sdk/swift-6.3.3-RELEASE/swift-6.3.3-RELEASE_wasm.artifactbundle.tar.gz \
+            --checksum cabfa08b73bb8ac783927ecd15fa386e99d0c139c5f232445067bcf58379cae7
+
+      - name: Build example games
+        run: Scripts/build-web.sh release

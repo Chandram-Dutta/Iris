@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- The web renderer batches consecutive shapes and uploads each frame's vertices
+  in one write, instead of one buffer and draw call per shape.
+- CI runs the tests on Linux (#5) and builds the example games for the web.
+
+### Fixed
+- Clockwise polygons are now drawn instead of being dropped (#4).
+- SpaceShooter pauses once per Escape press instead of toggling every frame the
+  key is held (#7).
+- The Hello Game documentation snippets compile as written (#6).
+
 ## [1.3.0] - 2026-12-30
 
 ### Added

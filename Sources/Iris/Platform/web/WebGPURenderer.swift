@@ -39,8 +39,22 @@
         private var imageBindGroups: [UInt32: JSObject] = [:]
         private var glyphAtlasBindGroups: [UInt32: (bindGroup: JSObject, version: UInt32)] = [:]
 
-        private var frameBuffers: [JSObject] = []
-        private var currentPass: JSObject?
+        /// A run of consecutive draws sharing a pipeline and texture, issued as
+        /// one draw call.
+        private struct Batch {
+            let key: PipelineKey
+            let bindGroup: JSObject?
+            let byteOffset: Int
+            var vertexCount: Int
+        }
+
+        // Rebuilt every frame, then uploaded in a single write: crossing into
+        // JavaScript for each shape dominates the frame time otherwise.
+        private var frameVertices: [Float] = []
+        private var frameBatches: [Batch] = []
+        private var vertexBuffer: JSObject?
+        private var vertexBufferCapacity = 0
+
         private var currentBlendMode: BlendMode = .normal
 
         private let defaultClearColor = Color(r: 0, g: 0, b: 0, a: 1)
@@ -253,8 +267,9 @@
             }
         }
 
-        private func pipeline(kind: PipelineKey.Kind, blendMode: BlendMode) -> JSObject? {
-            let key = PipelineKey(kind: kind, blendMode: blendMode)
+        private func pipeline(for key: PipelineKey) -> JSObject? {
+            let kind = key.kind
+            let blendMode = key.blendMode
             if let cached = pipelines[key] {
                 return cached
             }
@@ -296,26 +311,8 @@
         func render(commands: [DrawCommand]) {
             let clearColor = findClearColor(in: commands)
 
-            guard let encoder = device.createCommandEncoder!().object,
-                let view = context.getCurrentTexture!().createView().object
-            else { return }
-
-            let passDescriptor = jsObject([
-                "colorAttachments": jsArray([
-                    jsObject([
-                        "view": view,
-                        "loadOp": "clear",
-                        "storeOp": "store",
-                        "clearValue": jsObject([
-                            "r": Double(clearColor.r), "g": Double(clearColor.g),
-                            "b": Double(clearColor.b), "a": Double(clearColor.a),
-                        ]),
-                    ])
-                ])
-            ])
-
-            guard let pass = encoder.beginRenderPass!(passDescriptor).object else { return }
-            currentPass = pass
+            frameVertices.removeAll(keepingCapacity: true)
+            frameBatches.removeAll(keepingCapacity: true)
             currentBlendMode = .normal
 
             let screenWidth = Float(config.width)
@@ -382,16 +379,68 @@
                 }
             }
 
-            _ = pass.end!()
-            currentPass = nil
-            _ = queue.submit!(jsArray([encoder.finish!()]))
+            guard let encoder = device.createCommandEncoder!().object,
+                let view = context.getCurrentTexture!().createView().object
+            else { return }
 
-            // Safe immediately after submit: WebGPU defers the actual release
-            // until the GPU is done with the buffers.
-            for buffer in frameBuffers {
-                _ = buffer.destroy!()
+            let passDescriptor = jsObject([
+                "colorAttachments": jsArray([
+                    jsObject([
+                        "view": view,
+                        "loadOp": "clear",
+                        "storeOp": "store",
+                        "clearValue": jsObject([
+                            "r": Double(clearColor.r), "g": Double(clearColor.g),
+                            "b": Double(clearColor.b), "a": Double(clearColor.a),
+                        ]),
+                    ])
+                ])
+            ])
+
+            guard let pass = encoder.beginRenderPass!(passDescriptor).object else { return }
+            encodeBatches(into: pass)
+            _ = pass.end!()
+            _ = queue.submit!(jsArray([encoder.finish!()]))
+        }
+
+        private func encodeBatches(into pass: JSObject) {
+            guard !frameBatches.isEmpty, let buffer = uploadFrameVertices() else { return }
+
+            for batch in frameBatches {
+                guard let pipeline = pipeline(for: batch.key) else { continue }
+                _ = pass.setPipeline!(pipeline)
+                if let bindGroup = batch.bindGroup {
+                    _ = pass.setBindGroup!(0, bindGroup)
+                }
+                _ = pass.setVertexBuffer!(0, buffer, batch.byteOffset)
+                _ = pass.draw!(batch.vertexCount)
             }
-            frameBuffers.removeAll(keepingCapacity: true)
+        }
+
+        /// Reuses one buffer across frames, growing it when a frame needs more.
+        /// Queue writes are ordered with submits, so earlier frames are safe.
+        private func uploadFrameVertices() -> JSObject? {
+            let byteCount = frameVertices.count * MemoryLayout<Float>.stride
+
+            if byteCount > vertexBufferCapacity {
+                let capacity = max(byteCount, vertexBufferCapacity * 2, 64 * 1024)
+                let usage = JSObject.global.GPUBufferUsage
+                let usageFlags = (usage.VERTEX.number ?? 32) + (usage.COPY_DST.number ?? 8)
+                guard
+                    let created = device.createBuffer!(
+                        jsObject(["size": capacity, "usage": usageFlags])
+                    ).object
+                else { return nil }
+                if let old = vertexBuffer {
+                    _ = old.destroy!()
+                }
+                vertexBuffer = created
+                vertexBufferCapacity = capacity
+            }
+
+            guard let vertexBuffer else { return nil }
+            _ = queue.writeBuffer!(vertexBuffer, 0, JSTypedArray<Float>(frameVertices))
+            return vertexBuffer
         }
 
         private func findClearColor(in commands: [DrawCommand]) -> Color {
@@ -418,30 +467,19 @@
             _ vertices: [Float], kind: PipelineKey.Kind, vertexCount: Int,
             bindGroup: JSObject? = nil
         ) {
-            guard let pass = currentPass,
-                let pipeline = pipeline(kind: kind, blendMode: currentBlendMode)
-            else { return }
+            let key = PipelineKey(kind: kind, blendMode: currentBlendMode)
 
-            let usage = JSObject.global.GPUBufferUsage
-            let usageFlags = (usage.VERTEX.number ?? 32) + (usage.COPY_DST.number ?? 8)
-            guard
-                let buffer = device.createBuffer!(
-                    jsObject([
-                        "size": vertices.count * 4,
-                        "usage": usageFlags,
-                    ])).object
-            else { return }
-
-            _ = queue.writeBuffer!(buffer, 0, JSTypedArray<Float>(vertices))
-
-            _ = pass.setPipeline!(pipeline)
-            if let bindGroup = bindGroup {
-                _ = pass.setBindGroup!(0, bindGroup)
+            // Only adjacent draws merge, which preserves painter's order.
+            if let last = frameBatches.last, last.key == key, last.bindGroup === bindGroup {
+                frameBatches[frameBatches.count - 1].vertexCount += vertexCount
+            } else {
+                frameBatches.append(
+                    Batch(
+                        key: key, bindGroup: bindGroup,
+                        byteOffset: frameVertices.count * MemoryLayout<Float>.stride,
+                        vertexCount: vertexCount))
             }
-            _ = pass.setVertexBuffer!(0, buffer)
-            _ = pass.draw!(vertexCount)
-
-            frameBuffers.append(buffer)
+            frameVertices.append(contentsOf: vertices)
         }
 
         private func drawRect(
