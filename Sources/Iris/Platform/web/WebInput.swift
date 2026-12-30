@@ -21,6 +21,7 @@
         private var keyDownClosure: JSClosure?
         private var keyUpClosure: JSClosure?
         private var pointerDownClosure: JSClosure?
+        private var blurClosure: JSClosure?
 
         init() {
             keyDownClosure = JSClosure { args in
@@ -52,9 +53,16 @@
                 }
                 return .undefined
             }
+            // Once the page loses focus the browser never delivers the matching
+            // keyup, so held keys would otherwise stay down.
+            blurClosure = JSClosure { _ in
+                Input.shared.releaseAllKeys()
+                return .undefined
+            }
             _ = JSObject.global.addEventListener!("keydown", keyDownClosure!)
             _ = JSObject.global.addEventListener!("keyup", keyUpClosure!)
             _ = JSObject.global.addEventListener!("pointerdown", pointerDownClosure!)
+            _ = JSObject.global.addEventListener!("blur", blurClosure!)
         }
     }
 #endif

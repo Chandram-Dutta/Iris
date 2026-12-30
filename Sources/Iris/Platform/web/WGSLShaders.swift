@@ -152,31 +152,55 @@
 
             // --- Gradient ---
 
+            // geometry is linear: (startX, startY, endX, endY), or radial:
+            // (centerX, centerY, radius, unused). It shares the rect's
+            // untransformed space with localPosition, so transforms rotate and
+            // scale the gradient along with its rect.
             struct GradientOut {
                 @builtin(position) position: vec4f,
-                @location(0) texCoord: vec2f,
+                @location(0) localPosition: vec2f,
                 @location(1) color1: vec4f,
                 @location(2) color2: vec4f,
+                @location(3) @interpolate(flat) geometry: vec4f,
             }
 
             @vertex
             fn vs_gradient(
                 @location(0) position: vec2f,
-                @location(1) texCoord: vec2f,
+                @location(1) localPosition: vec2f,
                 @location(2) color1: vec4f,
-                @location(3) color2: vec4f
+                @location(3) color2: vec4f,
+                @location(4) geometry: vec4f
             ) -> GradientOut {
                 var out: GradientOut;
                 out.position = vec4f(position, 0.0, 1.0);
-                out.texCoord = texCoord;
+                out.localPosition = localPosition;
                 out.color1 = color1;
                 out.color2 = color2;
+                out.geometry = geometry;
                 return out;
             }
 
             @fragment
             fn fs_gradient_linear(in: GradientOut) -> @location(0) vec4f {
-                return mix(in.color1, in.color2, in.texCoord.x);
+                let start = in.geometry.xy;
+                let axis = in.geometry.zw - start;
+                let axisLengthSquared = dot(axis, axis);
+                if axisLengthSquared <= 0.0 {
+                    return in.color1; // Degenerate gradient: start and end coincide.
+                }
+                let t = clamp(dot(in.localPosition - start, axis) / axisLengthSquared, 0.0, 1.0);
+                return mix(in.color1, in.color2, t);
+            }
+
+            @fragment
+            fn fs_gradient_radial(in: GradientOut) -> @location(0) vec4f {
+                let radius = in.geometry.z;
+                if radius <= 0.0 {
+                    return in.color1; // Degenerate gradient: no extent to fade over.
+                }
+                let t = clamp(distance(in.localPosition, in.geometry.xy) / radius, 0.0, 1.0);
+                return mix(in.color1, in.color2, t);
             }
             """
     }

@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.3.0] - 2026-12-30
 
 ### Added
 - **Web support (WebAssembly + WebGPU)**: Iris games now run in the browser
@@ -31,9 +31,10 @@ All notable changes to this project will be documented in this file.
 - **Renderer abstraction**: internal `RendererBackend` protocol decouples the
   engine loop from Metal.
 
-### Changed
-- Radial gradients render as linear on all platforms (pre-existing macOS
-  behavior, mirrored on the web for parity).
+### Fixed
+- Gradients now honor their geometry on macOS and the web: linear gradients
+  follow their start and end points, and radial gradients render as radial
+  instead of linear. Thanks to @bugix for the macOS fix (#1).
 
 ## [1.2.0] - 2026-08-12
 

@@ -44,4 +44,10 @@ public final class Input: @unchecked Sendable {
         defer { lock.unlock() }
         keysDown.remove(keyCode)
     }
+
+    func releaseAllKeys() {
+        lock.lock()
+        defer { lock.unlock() }
+        keysDown.removeAll()
+    }
 }

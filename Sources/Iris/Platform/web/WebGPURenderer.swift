@@ -46,7 +46,9 @@
         private let defaultClearColor = Color(r: 0, g: 0, b: 0, a: 1)
 
         private struct PipelineKey: Hashable {
-            enum Kind { case color, texture, text, circle, strokeCircle, gradient }
+            enum Kind {
+                case color, texture, text, circle, strokeCircle, gradientLinear, gradientRadial
+            }
             let kind: Kind
             let blendMode: BlendMode
         }
@@ -196,13 +198,14 @@
                     attribute(2, "float32x4", 16),
                     attribute(3, "float32", 32),
                 ]
-            case .gradient:
-                stride = 48
+            case .gradientLinear, .gradientRadial:
+                stride = 64
                 attributes = [
                     attribute(0, "float32x2", 0),
                     attribute(1, "float32x2", 8),
                     attribute(2, "float32x4", 16),
                     attribute(3, "float32x4", 32),
+                    attribute(4, "float32x4", 48),
                 ]
             }
 
@@ -245,7 +248,8 @@
             case .text: return ("vs_text", "fs_text")
             case .circle: return ("vs_circle", "fs_circle")
             case .strokeCircle: return ("vs_stroke_circle", "fs_stroke_circle")
-            case .gradient: return ("vs_gradient", "fs_gradient_linear")
+            case .gradientLinear: return ("vs_gradient", "fs_gradient_linear")
+            case .gradientRadial: return ("vs_gradient", "fs_gradient_radial")
             }
         }
 
@@ -624,31 +628,39 @@
             x: Float, y: Float, width: Float, height: Float, gradient: Gradient,
             transform: matrix_float4x4, projection: matrix_float4x4
         ) {
-            let (c1, c2): (Color, Color)
+            let kind: PipelineKey.Kind
+            let c1: Color
+            let c2: Color
+            // Read by the gradient fragment shaders; see GradientOut.
+            let geometry: [Float]
             switch gradient {
-            case .linear(_, _, _, _, let startColor, let endColor):
+            case .linear(let startX, let startY, let endX, let endY, let startColor, let endColor):
+                kind = .gradientLinear
                 c1 = startColor
                 c2 = endColor
-            case .radial(_, _, _, let innerColor, let outerColor):
+                geometry = [startX, startY, endX, endY]
+            case .radial(let centerX, let centerY, let radius, let innerColor, let outerColor):
+                kind = .gradientRadial
                 c1 = innerColor
                 c2 = outerColor
+                geometry = [centerX, centerY, radius, 0]
             }
 
             let mvp = matrix_multiply(projection, transform)
-            let p1 = clipPoint(mvp, x, y + height)
-            let p2 = clipPoint(mvp, x + width, y + height)
-            let p3 = clipPoint(mvp, x + width, y)
-            let p4 = clipPoint(mvp, x, y)
-
-            let vertices: [Float] = [
-                p1.0, p1.1, 0.0, 1.0, c1.r, c1.g, c1.b, c1.a, c2.r, c2.g, c2.b, c2.a,
-                p2.0, p2.1, 1.0, 1.0, c1.r, c1.g, c1.b, c1.a, c2.r, c2.g, c2.b, c2.a,
-                p3.0, p3.1, 1.0, 0.0, c1.r, c1.g, c1.b, c1.a, c2.r, c2.g, c2.b, c2.a,
-                p1.0, p1.1, 0.0, 1.0, c1.r, c1.g, c1.b, c1.a, c2.r, c2.g, c2.b, c2.a,
-                p3.0, p3.1, 1.0, 0.0, c1.r, c1.g, c1.b, c1.a, c2.r, c2.g, c2.b, c2.a,
-                p4.0, p4.1, 0.0, 0.0, c1.r, c1.g, c1.b, c1.a, c2.r, c2.g, c2.b, c2.a,
+            let perRect = [c1.r, c1.g, c1.b, c1.a, c2.r, c2.g, c2.b, c2.a] + geometry
+            let corners: [(Float, Float)] = [
+                (x, y + height), (x + width, y + height), (x + width, y),
+                (x, y + height), (x + width, y), (x, y),
             ]
-            submitVertices(vertices, kind: .gradient, vertexCount: 6)
+
+            var vertices: [Float] = []
+            vertices.reserveCapacity(corners.count * 16)
+            for corner in corners {
+                let clip = clipPoint(mvp, corner.0, corner.1)
+                vertices.append(contentsOf: [clip.0, clip.1, corner.0, corner.1])
+                vertices.append(contentsOf: perRect)
+            }
+            submitVertices(vertices, kind: kind, vertexCount: 6)
         }
 
         // MARK: - Images

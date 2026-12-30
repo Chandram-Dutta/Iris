@@ -86,6 +86,7 @@ One-time setup — install the swift.org toolchain and the WebAssembly Swift SDK
 
 ```sh
 brew install swiftly
+swiftly init --skip-install
 swiftly install 6.3.3 && swiftly use 6.3.3
 swift sdk install https://download.swift.org/swift-6.3.3-release/wasm-sdk/swift-6.3.3-RELEASE/swift-6.3.3-RELEASE_wasm.artifactbundle.tar.gz \
   --checksum cabfa08b73bb8ac783927ecd15fa386e99d0c139c5f232445067bcf58379cae7
