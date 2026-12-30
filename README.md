@@ -92,6 +92,14 @@ swift sdk install https://download.swift.org/swift-6.3.3-release/wasm-sdk/swift-
   --checksum cabfa08b73bb8ac783927ecd15fa386e99d0c139c5f232445067bcf58379cae7
 ```
 
+With Xcode 27, Swift 6.3.3 crashes on the macOS 27 SDK (the log shows
+`unknown argument: '-target-arch-variant'`). Point it at a macOS 26 SDK, such as
+the one some Command Line Tools versions include, before building:
+
+```sh
+export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
+```
+
 Build the example games and serve the repo root:
 
 ```sh
