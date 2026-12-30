@@ -3,7 +3,7 @@
     import QuartzCore
 
     @MainActor
-    class Renderer {
+    class Renderer: RendererBackend {
         private let device: MTLDevice
         private let commandQueue: MTLCommandQueue
         private weak var metalLayer: CAMetalLayer?

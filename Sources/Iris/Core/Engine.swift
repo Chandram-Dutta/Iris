@@ -17,7 +17,11 @@ public class Engine {
     /// Current frame debugging information.
     public private(set) var debugInfo = DebugInfo(fps: 0, deltaTime: 0, frameNumber: 0)
 
-    private var lastTime: UInt64 = 0
+    #if os(WASI)
+        private var lastInstant: ContinuousClock.Instant?
+    #else
+        private var lastTime: UInt64 = 0
+    #endif
     private let maxDeltaTime: Double = 0.1
 
     private var debugAccumulator: Double = 0
@@ -28,9 +32,10 @@ public class Engine {
     private var game: Game?
     private let graphics = GraphicsContext()
 
+    var renderer: RendererBackend?
+
     #if os(macOS)
         private var app: MacApp?
-        private var renderer: Renderer?
     #endif
 
     /// Initializes a new Iris engine instance.
@@ -52,22 +57,39 @@ public class Engine {
             }
 
             app?.run()
+        #elseif os(WASI)
+            WebRuntime.installExecutorIfNeeded()
+            let app = WebApp(engine: self, config: config)
+            app.start(game: game)
         #endif
     }
 
     func start(game: Game) {
         self.game = game
         isRunning = true
-        lastTime = DispatchTime.now().uptimeNanoseconds
+        #if os(WASI)
+            lastInstant = ContinuousClock.now
+        #else
+            lastTime = DispatchTime.now().uptimeNanoseconds
+        #endif
     }
 
     @MainActor
     func tick() {
         guard isRunning, let game = game else { return }
 
-        let currentTime = DispatchTime.now().uptimeNanoseconds
-        var deltaTime = Double(currentTime - lastTime) / 1_000_000_000.0
-        lastTime = currentTime
+        #if os(WASI)
+            let now = ContinuousClock.now
+            let elapsed = lastInstant.map { $0.duration(to: now) } ?? .zero
+            lastInstant = now
+            var deltaTime =
+                Double(elapsed.components.seconds)
+                + Double(elapsed.components.attoseconds) * 1e-18
+        #else
+            let currentTime = DispatchTime.now().uptimeNanoseconds
+            var deltaTime = Double(currentTime - lastTime) / 1_000_000_000.0
+            lastTime = currentTime
+        #endif
 
         deltaTime = min(deltaTime, maxDeltaTime)
 
@@ -79,9 +101,7 @@ public class Engine {
         graphics.reset()
         game.draw(graphics, debug: debugInfo)
 
-        #if os(macOS)
-            renderer?.render(commands: graphics.commands)
-        #endif
+        renderer?.render(commands: graphics.commands)
     }
 
     /// Stops the game loop and clean up resources.

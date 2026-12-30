@@ -23,7 +23,7 @@ final class FontCache: @unchecked Sendable {
 
     private var fonts: [FontKey: Font] = [:]
     private var nextId: UInt32 = 1
-    private let lock = NSLock()
+    private let lock = PlatformLock()
 
     private init() {}
 

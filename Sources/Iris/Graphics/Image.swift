@@ -84,7 +84,7 @@ final class ImageCache: @unchecked Sendable {
     private var images: [UInt32: ImageData] = [:]
     private var pathToId: [String: UInt32] = [:]
     private var nextId: UInt32 = 1
-    private let lock = NSLock()
+    private let lock = PlatformLock()
 
     private init() {}
 
@@ -104,6 +104,26 @@ final class ImageCache: @unchecked Sendable {
         nextId += 1
 
         images[id] = data
+        pathToId[path] = id
+
+        return Image(id: id)
+    }
+
+    /// Registers already-decoded RGBA pixels under a path, so subsequent
+    /// `Image.load(path)` calls resolve synchronously from the cache.
+    /// Used by platforms whose native image decoding is asynchronous (web).
+    func register(path: String, width: Int, height: Int, pixels: [UInt8]) -> Image {
+        lock.lock()
+        defer { lock.unlock() }
+
+        if let existingId = pathToId[path] {
+            return Image(id: existingId)
+        }
+
+        let id = nextId
+        nextId += 1
+
+        images[id] = ImageData(width: width, height: height, pixels: pixels)
         pathToId[path] = id
 
         return Image(id: id)

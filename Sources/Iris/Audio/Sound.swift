@@ -24,6 +24,10 @@ public struct Sound: Equatable, Hashable, Sendable {
     public func play(volume: Float = 1.0) {
         #if os(macOS)
             AudioBackend.shared.playSound(id: id, volume: Audio.clampVolume(volume))
+        #elseif os(WASI)
+            MainActor.assumeIsolated {
+                WebAudioBackend.shared.playSound(id: id, volume: Audio.clampVolume(volume))
+            }
         #endif
     }
 }
@@ -36,6 +40,10 @@ enum Audio {
     static func stopAll() {
         #if os(macOS)
             AudioBackend.shared.stopAll()
+        #elseif os(WASI)
+            MainActor.assumeIsolated {
+                WebAudioBackend.shared.stopAll()
+            }
         #endif
     }
 }
@@ -45,7 +53,7 @@ final class AudioCache: @unchecked Sendable {
 
     private var pathToId: [String: UInt32] = [:]
     private var nextId: UInt32 = 1
-    private let lock = NSLock()
+    private let lock = PlatformLock()
 
     private init() {}
 
@@ -80,4 +88,24 @@ final class AudioCache: @unchecked Sendable {
             return false
         #endif
     }
+
+    #if os(WASI)
+        /// Assigns an id for a path whose buffer was decoded asynchronously by
+        /// the web audio loader; subsequent `Sound.load(path)` calls then
+        /// resolve synchronously from the cache.
+        func registerPreloaded(path: String) -> Sound {
+            lock.lock()
+            defer { lock.unlock() }
+
+            if let existingId = pathToId[path] {
+                return Sound(id: existingId)
+            }
+
+            let id = nextId
+            nextId += 1
+            pathToId[path] = id
+
+            return Sound(id: id)
+        }
+    #endif
 }

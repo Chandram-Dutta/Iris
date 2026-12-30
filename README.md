@@ -70,5 +70,60 @@ main()
 
 ## Requirements
 
-- macOS (Metal)
+- macOS (Metal) or a WebGPU-capable browser (WebAssembly)
 - Swift 6.2+
+
+## Running on the Web
+
+Iris games compile to WebAssembly and render with WebGPU. All draw commands,
+text, images, keyboard input, pixel-based hitboxes, and audio (sound effects
+and music via Web Audio) work in the browser.
+
+One-time setup — install the swift.org toolchain and the WebAssembly Swift SDK
+(Xcode's toolchain cannot target wasm):
+
+```sh
+brew install swiftly
+swiftly install 6.3.3 && swiftly use 6.3.3
+swift sdk install https://download.swift.org/swift-6.3.3-release/wasm-sdk/swift-6.3.3-RELEASE/swift-6.3.3-RELEASE_wasm.artifactbundle.tar.gz \
+  --checksum cabfa08b73bb8ac783927ecd15fa386e99d0c139c5f232445067bcf58379cae7
+```
+
+Build the example games and serve the repo root:
+
+```sh
+Scripts/build-web.sh          # or: Scripts/build-web.sh release
+npx serve .
+# open http://localhost:3000/Web/breakout.html (snake.html, spaceshooter.html)
+```
+
+Games that load assets during game init (like SpaceShooter) must preload them
+first, because browser fetching and decoding are asynchronous:
+
+```swift
+#if os(WASI)
+    WebRuntime.main {
+        await Assets.preload(
+            images: ["/path/to/sprite.png"],
+            sounds: ["/path/to/shoot.wav"],
+            music: ["/path/to/theme.wav"])
+        Engine().run(game: MyGame(), config: config)
+    }
+#else
+    Engine().run(game: MyGame(), config: config)
+#endif
+```
+
+Web notes:
+
+- Browser requirements: Chrome/Edge 113+, or Safari 26+ (WebGPU required).
+- The game draws into a `<canvas id="iris-canvas">`; one is created
+  automatically if the page doesn't provide it.
+- The canvas is fixed at `WindowConfig` size (matching the non-resizable
+  window on macOS).
+- Asset paths are fetched over HTTP relative to the page, so use root-absolute
+  paths (e.g. `/Examples/SpaceShooter/Resources/enemy.png`) and serve the
+  directory containing the assets.
+- Browsers block audio until the first user interaction (autoplay policy);
+  Iris unlocks the audio context automatically on the first keypress or
+  click, and music scheduled before that starts playing at that moment.

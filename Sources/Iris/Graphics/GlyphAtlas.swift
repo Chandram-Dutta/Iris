@@ -1,8 +1,4 @@
 import Foundation
-#if os(macOS)
-import CoreGraphics
-import CoreText
-import AppKit
 
 struct GlyphMetrics {
     let u0: Float
@@ -22,6 +18,11 @@ struct GlyphAtlasData {
     let pixels: [UInt8]
     var bytesPerRow: Int { width * 4 }
 }
+
+#if os(macOS)
+import CoreGraphics
+import CoreText
+import AppKit
 
 final class GlyphAtlas {
     private let font: Font

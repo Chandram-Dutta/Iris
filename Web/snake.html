@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Snake — Iris Engine</title>
+  <style>
+    body { margin: 0; background: #111; display: flex; flex-direction: column;
+           align-items: center; justify-content: center; min-height: 100vh; }
+    canvas { box-shadow: 0 4px 32px rgba(0, 0, 0, 0.6); }
+  </style>
+</head>
+<body>
+  <script type="module">
+    import { init } from "./dist/Snake/index.js";
+    await init({});
+  </script>
+</body>
+</html>

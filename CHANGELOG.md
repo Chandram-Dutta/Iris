@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Web support (WebAssembly + WebGPU)**: Iris games now run in the browser
+  with full draw-command parity — shapes, strokes, gradients, blend modes,
+  text, and images.
+  - New WebGPU renderer (`Sources/Iris/Platform/web/`) mirroring the Metal
+    renderer, selected automatically when building for `wasm32-unknown-wasip1`.
+  - Text rendering via an OffscreenCanvas-rasterized glyph atlas (monospace,
+    matching the macOS Menlo look).
+  - Keyboard input mapped from browser `KeyboardEvent.code` to the existing
+    `Key` enum; arrow keys/space no longer scroll the page.
+  - New public `Assets.preload(images:)` and `WebRuntime.main {}` APIs for
+    asynchronous image preloading, so `Image.load` and pixel-based hitbox
+    generation (`generateHitbox`) work unchanged on the web.
+  - Web audio backend built on the Web Audio API, mirroring the macOS
+    backend: overlapping sound effects (same 16-voice cap with voice
+    stealing) and a single music channel with pause/resume/volume. The audio
+    context unlocks automatically on the first keypress or click (browser
+    autoplay policy). `Assets.preload(images:sounds:music:)` decodes audio
+    upfront so the synchronous `Sound.load` / `Music.load` APIs work
+    unchanged.
+  - `Scripts/build-web.sh` builds all three example games with JavaScriptKit's
+    PackageToJS plugin into `Web/dist/`, with ready-made HTML pages in `Web/`.
+  - All three examples (Breakout, Snake, SpaceShooter) are playable in
+    Chrome/Edge 113+ and Safari 26+, with sound.
+- **Renderer abstraction**: internal `RendererBackend` protocol decouples the
+  engine loop from Metal.
+
+### Changed
+- Radial gradients render as linear on all platforms (pre-existing macOS
+  behavior, mirrored on the web for parity).
+
 ## [1.2.0] - 2026-08-12
 
 ### Added

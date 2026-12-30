@@ -27,11 +27,20 @@ let package = Package(
         ),
     ],
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.3.0")
+        .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.3.0"),
+        .package(url: "https://github.com/swiftwasm/JavaScriptKit", from: "0.57.0"),
     ],
     targets: [
         .target(
-            name: "Iris"
+            name: "Iris",
+            dependencies: [
+                .product(
+                    name: "JavaScriptKit", package: "JavaScriptKit",
+                    condition: .when(platforms: [.wasi])),
+                .product(
+                    name: "JavaScriptEventLoop", package: "JavaScriptKit",
+                    condition: .when(platforms: [.wasi])),
+            ]
         ),
         .executableTarget(
             name: "IrisRunner",

@@ -30,6 +30,11 @@ public struct Music: Equatable, Hashable, Sendable {
     public func play(volume: Float = 1.0, loop: Bool = true) {
         #if os(macOS)
             AudioBackend.shared.playMusic(id: id, volume: Audio.clampVolume(volume), loop: loop)
+        #elseif os(WASI)
+            MainActor.assumeIsolated {
+                WebAudioBackend.shared.playMusic(
+                    id: id, volume: Audio.clampVolume(volume), loop: loop)
+            }
         #endif
     }
 
@@ -37,6 +42,10 @@ public struct Music: Equatable, Hashable, Sendable {
     public static func pause() {
         #if os(macOS)
             AudioBackend.shared.pauseMusic()
+        #elseif os(WASI)
+            MainActor.assumeIsolated {
+                WebAudioBackend.shared.pauseMusic()
+            }
         #endif
     }
 
@@ -44,6 +53,10 @@ public struct Music: Equatable, Hashable, Sendable {
     public static func resume() {
         #if os(macOS)
             AudioBackend.shared.resumeMusic()
+        #elseif os(WASI)
+            MainActor.assumeIsolated {
+                WebAudioBackend.shared.resumeMusic()
+            }
         #endif
     }
 
@@ -51,6 +64,10 @@ public struct Music: Equatable, Hashable, Sendable {
     public static func stop() {
         #if os(macOS)
             AudioBackend.shared.stopMusic()
+        #elseif os(WASI)
+            MainActor.assumeIsolated {
+                WebAudioBackend.shared.stopMusic()
+            }
         #endif
     }
 
@@ -59,6 +76,10 @@ public struct Music: Equatable, Hashable, Sendable {
     public static func setVolume(_ volume: Float) {
         #if os(macOS)
             AudioBackend.shared.setMusicVolume(Audio.clampVolume(volume))
+        #elseif os(WASI)
+            MainActor.assumeIsolated {
+                WebAudioBackend.shared.setMusicVolume(Audio.clampVolume(volume))
+            }
         #endif
     }
 }
@@ -68,7 +89,7 @@ final class MusicCache: @unchecked Sendable {
 
     private var pathToId: [String: UInt32] = [:]
     private var nextId: UInt32 = 1
-    private let lock = NSLock()
+    private let lock = PlatformLock()
 
     private init() {}
 
@@ -103,4 +124,24 @@ final class MusicCache: @unchecked Sendable {
             return false
         #endif
     }
+
+    #if os(WASI)
+        /// Assigns an id for a path whose buffer was decoded asynchronously by
+        /// the web audio loader; subsequent `Music.load(path)` calls then
+        /// resolve synchronously from the cache.
+        func registerPreloaded(path: String) -> Music {
+            lock.lock()
+            defer { lock.unlock() }
+
+            if let existingId = pathToId[path] {
+                return Music(id: existingId)
+            }
+
+            let id = nextId
+            nextId += 1
+            pathToId[path] = id
+
+            return Music(id: id)
+        }
+    #endif
 }

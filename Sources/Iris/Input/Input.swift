@@ -20,7 +20,7 @@ public final class Input: @unchecked Sendable {
     public static let shared = Input()
 
     private var keysDown: Set<UInt16> = []
-    private let lock = NSLock()
+    private let lock = PlatformLock()
 
     private init() {}
 
